@@ -182,14 +182,15 @@ states, and the complete ticket lifecycle.
 The workflow at `.github/workflows/ci.yml` runs on every push to `main` and on
 pull requests. The most recent run on `main` is green:
 
-- Run: <https://github.com/cashewna/ticket-queue/actions/runs/41895954573>
+- Run: <https://github.com/cashewna/ticket-queue/actions/runs/42795400112>
 - `Unit and integration tests`: `npm ci`, `npm run typecheck`, `npm run build`
-  and `npm test` against a `postgres:16` service container.
+  and `npm test` (29 tests) against a `postgres:16` service container, then
+  validate the staging and production compose files.
 - `Compose smoke test`: `docker compose up -d --build`, wait for `/healthz`,
   run `scripts/acceptance.mjs` (create → assign → comment → resolve → close),
   then tear the stack down.
 
-Both jobs completed with `success` for commit `76ca1d9`.
+Both jobs completed with `success` for commit `d9197fd`.
 
 ## Architecture
 
