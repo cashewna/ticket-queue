@@ -4,6 +4,8 @@ coverage/
 .env
 .env.*
 !.env.example
+production.env
+staging.env
 *.log
 .DS_Store
 test-results/

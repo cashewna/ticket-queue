@@ -60,6 +60,91 @@ with `docker compose down -v`.
 Ports: the app is published on `3000`; PostgreSQL is published on `5433` for
 host-side tests (the app itself reaches the database at `db:5432`).
 
+## Running staging, testing and production
+
+The demo stack above is for local review. Separate compose files cover the
+other environments; none of them share a database volume with the demo stack.
+
+| Environment | Command | App | Demo accounts |
+| --- | --- | --- | --- |
+| Local demo | `docker compose up --build` | <http://localhost:3000> | Seeded |
+| Automated tests | `docker compose up -d db` then `npm ci && npm test` | — | None |
+| Staging | `docker compose --env-file staging.env -f compose.staging.yaml up -d --build` | <http://localhost:8080> | Seeded from `staging.env` |
+| Production | `docker compose --env-file production.env -f compose.prod.yaml up -d --build` | Port `APP_PORT` (default 3000) | **None** |
+
+The two private stacks need their own env files:
+
+```bash
+cp staging.env.example staging.env
+cp production.env.example production.env
+chmod 600 staging.env production.env
+# edit both; use URL-safe POSTGRES_PASSWORD values
+```
+
+`staging.env` and `production.env` are gitignored. The production file contains
+the only database password; staging has its own. Do not reuse either.
+
+### Staging
+
+```bash
+docker compose --env-file staging.env -f compose.staging.yaml up -d --build
+```
+
+This seeds the same demo accounts with the staging-only `DEMO_PASSWORD`, binds
+the app to `127.0.0.1:8080` and PostgreSQL to `127.0.0.1:5434`, and leaves
+`COOKIE_SECURE=false` for plain-HTTP local access. Choose different
+`STAGING_APP_PORT` / `STAGING_DB_PORT` values if those ports are taken. It is
+still a private, non-production environment.
+
+### Production without demo accounts
+
+```bash
+docker compose --env-file production.env -f compose.prod.yaml up -d --build
+```
+
+This stack sets `SEED_DEMO=false`, exposes no database port, requires a database
+password, runs the app read-only with all capabilities dropped, and defaults to
+`COOKIE_SECURE=true` and `TRUST_PROXY=true`. The login page will not show the
+demo panel because no demo accounts exist.
+
+The database is intentionally empty. Create the first agent after the app is
+healthy:
+
+```bash
+docker compose --env-file production.env -f compose.prod.yaml exec \
+  -e USER_PASSWORD='a-long-production-password' \
+  app node dist/db/create-user-cli.js \
+  --email admin@example.com --name "Service Desk Admin" --role agent
+```
+
+Create requesters the same way with `--role requester`. `USER_PASSWORD` is read
+from the environment, never from the command line, and must be at least 12
+characters. The command applies migrations first and refuses duplicate emails
+case-insensitively. For local development the equivalent is:
+
+```bash
+USER_PASSWORD='a-long-production-password' npm run user:create -- \
+  --email admin@example.com --name "Service Desk Admin" --role agent
+```
+
+Production checklist:
+
+- Terminate TLS in front of the app (Caddy, nginx, or a load balancer) and keep
+  `COOKIE_SECURE=true`. If the proxy is not trusted to set forwarded headers,
+  set `TRUST_PROXY=false`.
+- Keep `production.env` at mode `0600`, or load the same variables from your
+  secret manager; do not commit it.
+- Back up the `ticket-queue-prod_pgdata` volume and test a restore.
+- Rate-limit `/login` and `/api/session` at the proxy; the app has no built-in
+  login throttle.
+- Pin the image you deploy (build once, tag it, and reference the immutable tag
+  rather than rebuilding on the host).
+- Monitor `/healthz`, container restarts, and disk usage on the database volume.
+
+This is a production-shaped single-host Compose stack, not a complete
+deployment pipeline. TLS, backups, secret distribution, rate limiting and
+high availability are infrastructure work and remain outside the app.
+
 ## Testing
 
 `npm test` runs the domain and HTTP integration suites against real PostgreSQL.
@@ -382,7 +467,8 @@ round-3 review and below.
   timezone preference.
 - No attachments, email ingestion, SSO, multi-tenancy, real-time updates or
   i18n. These are explicitly out of scope.
-- No TLS termination or deployment manifests are included; `COOKIE_SECURE`
+- No TLS termination is included. `compose.prod.yaml` is a single-host stack
+  without HA, automated backups, or orchestrator manifests; `COOKIE_SECURE`
   must be `true` behind an HTTPS proxy.
 - UI review finished at 7.1/10, below the 8.0 target, with the remaining items
   documented in the round-3 review.

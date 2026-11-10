@@ -17,6 +17,7 @@
     "test:watch": "node --import tsx --test --watch --test-concurrency=1 test/*.test.ts",
     "migrate": "tsx src/db/migrate-cli.ts",
     "seed": "tsx src/db/seed-cli.ts",
+    "user:create": "tsx src/db/create-user-cli.ts",
     "acceptance": "node scripts/acceptance.mjs",
     "screenshots": "node scripts/screenshots.mjs"
   },

@@ -1,0 +1,63 @@
+name: ticket-queue-prod
+
+# Production-shaped stack: no demo seed, no published database port, required
+# database password, read-only app container, and secure cookies by default.
+# Terminate TLS in front of the app and keep COOKIE_SECURE=true.
+#
+#   docker compose --env-file production.env -f compose.prod.yaml up -d --build
+#
+# The database starts empty by design. Create the first agent with
+# `create-user-cli.js` after the app is healthy (see README).
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in production.env}
+      POSTGRES_DB: relay
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relay -d relay"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: always
+    security_opt:
+      - no-new-privileges:true
+
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgres://relay:${POSTGRES_PASSWORD}@db:5432/relay
+      PORT: "3000"
+      HOST: 0.0.0.0
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      SEED_DEMO: "false"
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: always
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      retries: 6
+
+volumes:
+  pgdata:
